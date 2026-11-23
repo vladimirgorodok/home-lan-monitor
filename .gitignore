@@ -1,0 +1,23 @@
+# Локальные данные и секреты — не публикуются
+config.json
+data/
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Системное
+.DS_Store
+Thumbs.db
+*.log
+
+# Android-сборка (значки в res/ — в репозитории, а сборка и APK — нет)
+android/build/
+android/assets/
+android/*.apk
+
+# артефакты подписи
+*.idsig
