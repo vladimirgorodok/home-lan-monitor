@@ -1,0 +1,5 @@
+{
+  "router_host": "192.168.0.1",
+  "router_user": "admin",
+  "router_password": "пароль_от_админки_роутера"
+}

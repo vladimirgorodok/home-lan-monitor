@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="Монитор домашней сети: устройства, заметки, трафик и состояние роутера TS-4022">
+<title>Монитор домашней сети</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="34" height="34">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#38bdf8"/>
+            <stop offset="1" stop-color="#6366f1"/>
+          </linearGradient>
+        </defs>
+        <rect x="3" y="3" width="42" height="42" rx="12" fill="url(#lg)"/>
+        <path d="M14 30a12 12 0 0 1 20 0" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".55"/>
+        <path d="M18 34a7 7 0 0 1 12 0" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".8"/>
+        <circle cx="24" cy="38" r="2.6" fill="#fff"/>
+      </svg>
+    </span>
+    <span class="brand-text">
+      <b>Домашняя сеть</b>
+      <small>Монитор роутера</small>
+    </span>
+  </div>
+
+  <div class="topbar-status">
+    <span id="statusPill" class="pill pill-wait">подключение…</span>
+    <span id="updatedAt" class="muted"></span>
+  </div>
+
+  <div class="topbar-actions">
+    <button id="btnPause" class="icon-btn" title="Пауза опроса">⏸</button>
+    <button id="btnRefresh" class="icon-btn" title="Обновить сейчас">⟳</button>
+    <button id="btnTheme" class="icon-btn" title="Сменить тему">◐</button>
+    <button id="btnInstall" class="icon-btn hidden" title="Установить приложение">⤓</button>
+    <button id="btnSettings" class="icon-btn" title="Настройки">⚙</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="cards" id="summaryCards"></section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Устройства <span id="devCount" class="count">0</span></h2>
+      <div class="panel-tools">
+        <input id="search" class="search" type="search" placeholder="Поиск: имя, IP, MAC…" autocomplete="off">
+        <select id="sortSelect" class="select" title="Сортировка">
+          <option value="online">Сначала онлайн</option>
+          <option value="name">По имени</option>
+          <option value="ip">По IP</option>
+          <option value="signal">По сигналу</option>
+          <option value="txrate">По скорости линка</option>
+          <option value="traffic">По трафику</option>
+          <option value="seen">По последней активности</option>
+          <option value="conn">По подключению</option>
+        </select>
+        <button id="btnSortDir" class="icon-btn" title="Направление сортировки">↓</button>
+      </div>
+    </div>
+    <div class="chips" id="filterChips"></div>
+    <div class="table-scroll">
+      <table class="devices" id="devTable">
+        <thead>
+          <tr>
+            <th data-col="status" class="col-status">●</th>
+            <th data-col="name">Имя / Заметка</th>
+            <th data-col="ip">IP</th>
+            <th data-col="mac">MAC</th>
+            <th data-col="conn">Подключение</th>
+            <th data-col="txrate" class="num">Линк</th>
+            <th data-col="signal" class="num">Сигнал</th>
+            <th data-col="traffic" class="num">Трафик</th>
+            <th data-col="seen" class="num">В сети</th>
+            <th class="col-actions"></th>
+          </tr>
+        </thead>
+        <tbody id="devBody"></tbody>
+      </table>
+      <div id="devEmpty" class="empty hidden">Нет устройств по заданному фильтру</div>
+    </div>
+    <p class="hint">
+      Заметка сохраняется локально и привязана к MAC-адресу. Часть телефонов
+      меняет MAC (случайный), поэтому у них имя может «слетать» после переподключения.
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Трафик по интерфейсам</h2>
+      <div class="panel-tools">
+        <select id="ifaceSelect" class="select"></select>
+        <select id="rangeSelect" class="select">
+          <option value="15">15 минут</option>
+          <option value="60" selected>1 час</option>
+          <option value="360">6 часов</option>
+          <option value="1440">24 часа</option>
+        </select>
+      </div>
+    </div>
+    <div class="chart-box">
+      <canvas id="trafficChart" height="220"></canvas>
+      <div id="chartEmpty" class="empty">Накапливаю историю… график появится через минуту</div>
+    </div>
+    <div class="iface-grid" id="ifaceGrid"></div>
+  </section>
+
+  <section class="grid-2">
+    <div class="panel">
+      <div class="panel-head"><h2>Подключение к интернету</h2></div>
+      <div id="wanInfo" class="kv"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Оптика (PON)</h2></div>
+      <div id="ponInfo" class="kv"></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Wi-Fi</h2>
+      </div>
+      <div id="wifiInfo" class="kv"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Журнал событий</h2>
+        <button id="btnEventsClear" class="link-btn hidden">очистить</button>
+      </div>
+      <div id="eventsList" class="events"></div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>Монитор домашней сети · <span id="verText"></span></span>
+    <span class="muted">Данные читаются с админ-панели роутера по локальной сети</span>
+  </footer>
+</main>
+
+<!-- Модальное окно заметки -->
+<div class="modal hidden" id="noteModal">
+  <div class="modal-card">
+    <h3 id="noteTitle">Заметка</h3>
+    <p class="muted" id="noteMeta"></p>
+    <label>Имя устройства
+      <input id="noteName" type="text" placeholder="Например: Телевизор в гостиной" maxlength="60">
+    </label>
+    <label>Заметка
+      <textarea id="noteText" rows="3" placeholder="Кому принадлежит, где стоит…" maxlength="300"></textarea>
+    </label>
+    <div class="modal-actions">
+      <button class="btn danger" id="noteDelete">Удалить</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="noteCancel">Отмена</button>
+      <button class="btn primary" id="noteSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно настроек -->
+<div class="modal hidden" id="settingsModal">
+  <div class="modal-card wide">
+    <h3>Настройки</h3>
+    <div class="settings-grid">
+      <label>Адрес роутера
+        <input id="setHost" type="text" placeholder="192.168.0.1">
+      </label>
+      <label>Пользователь
+        <input id="setUser" type="text" placeholder="admin">
+      </label>
+      <label>Пароль роутера
+        <input id="setPass" type="password" placeholder="оставьте пустым, чтобы не менять">
+      </label>
+      <label>Интервал опроса, сек
+        <input id="setInterval" type="number" min="5" max="600" step="5">
+      </label>
+    </div>
+    <p class="hint">
+      Важно: админ-панель роутера пускает только одного пользователя. Пока монитор
+      работает, вход в веб-интерфейс роутера может быть занят — используйте паузу (⏸).
+    </p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btnExport">Экспорт заметок</button>
+      <label class="btn ghost file-btn">Импорт<input type="file" id="btnImport" accept="application/json" hidden></label>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="settingsCancel">Отмена</button>
+      <button class="btn primary" id="settingsSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="oui.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
