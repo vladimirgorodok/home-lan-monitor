@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -19,6 +20,11 @@ import java.util.Set;
  * Порт routemon/collector.py.
  */
 public class Monitor {
+
+    private static final String[] IFACE_STAT_KEYS = {
+            "rxpkt", "txpkt", "rxerr", "rxdrop", "txerr", "txdrop",
+            "rxpkt_rate", "txpkt_rate", "reset"
+    };
 
     private static Monitor INSTANCE;
 
@@ -143,7 +149,7 @@ public class Monitor {
         try {
             JSONArray interfaces = rateInterfaces(data.getJSONArray("interfaces"), now);
             JSONObject pon = ratePon(data.optJSONObject("pon_stats"), now);
-            JSONArray devices = enrichDevices(data.getJSONArray("devices"), interfaces, now);
+            JSONArray devices = enrichDevices(data.getJSONArray("devices"), interfaces, now, orArray(data.optJSONArray("arp")));
 
             JSONObject fresh = new JSONObject();
             fresh.put("connected", true);
@@ -287,9 +293,17 @@ public class Monitor {
         return rates;
     }
 
-    private JSONArray enrichDevices(JSONArray devices, JSONArray interfaces, long now) throws JSONException {
+    private JSONArray enrichDevices(JSONArray devices, JSONArray interfaces, long now, JSONArray arp) throws JSONException {
         JSONObject notes = store.notes();
         JSONObject states = store.deviceStates();
+
+        Map<String, JSONObject> arpByMac = new HashMap<>();
+        for (int i = 0; i < arp.length(); i++) {
+            JSONObject row = arp.optJSONObject(i);
+            if (row == null) continue;
+            String mac = row.optString("mac", "").toLowerCase(Locale.US);
+            if (!mac.isEmpty()) arpByMac.put(mac, row);
+        }
 
         Map<String, JSONObject> byIface = new HashMap<>();
         for (int i = 0; i < interfaces.length(); i++) {
@@ -322,6 +336,7 @@ public class Monitor {
             long base = lastSeenState != null ? lastSeenState : now;
             long onlineSecs = (st != null ? st.optLong("online_secs", 0) : 0) + Math.max(0, now - base);
             long sessions = st != null ? st.optLong("sessions", 1) : 1;
+            long seenCount = st != null ? st.optLong("seen_count", 0) : 0;
 
             JSONObject traffic = trafficFor(device, byIface, radioClients);
 
@@ -332,6 +347,9 @@ public class Monitor {
             o.put("last_seen", base);
             o.put("online_secs", onlineSecs);
             o.put("sessions", sessions);
+            o.put("seen_count", seenCount);
+            JSONObject arpMatch = arpByMac.get(mac.toLowerCase(Locale.US));
+            o.put("arp_match", arpMatch == null ? JSONObject.NULL : arpMatch);
             o.put("online", true);
             result.put(o);
         }
@@ -361,10 +379,19 @@ public class Monitor {
             o.put("type_client", "");
             putNote(o, note);
             o.put("traffic", JSONObject.NULL);
+            JSONObject arpMatch = arpByMac.get(mac.toLowerCase(Locale.US));
+            o.put("arp_match", arpMatch == null ? JSONObject.NULL : arpMatch);
+            JSONObject raw = new JSONObject();
+            raw.put("name", st.optString("last_name", ""));
+            raw.put("mac", mac);
+            raw.put("ip", st.optString("last_ip", ""));
+            raw.put("connection", conn);
+            o.put("raw", raw);
             o.put("first_seen", st.isNull("first_seen") ? JSONObject.NULL : st.optLong("first_seen", 0));
             o.put("last_seen", lastSeen);
             o.put("online_secs", st.optLong("online_secs", 0));
             o.put("sessions", st.optLong("sessions", 0));
+            o.put("seen_count", st.optLong("seen_count", 0));
             o.put("online", false);
             result.put(o);
         }
@@ -377,6 +404,15 @@ public class Monitor {
         target.put("note_name", name);
         target.put("note_text", text);
         target.put("has_note", !name.isEmpty() || !text.isEmpty());
+    }
+
+    private static JSONObject trafficStats(JSONObject row) throws JSONException {
+        JSONObject stats = new JSONObject();
+        for (String key : IFACE_STAT_KEYS) {
+            Object v = row.opt(key);
+            stats.put(key, v == null ? JSONObject.NULL : v);
+        }
+        return stats;
     }
 
     private static Long longOrNull(JSONObject o, String key) {
@@ -393,10 +429,13 @@ public class Monitor {
             if (row == null) return null;
             JSONObject t = new JSONObject();
             t.put("shared", false);
+            t.put("exact", true);
+            t.put("scope", "exact_port");
             t.put("iface", iface);
             t.put("label", row.optString("label"));
             t.put("rxpkt_rate", row.optDouble("rxpkt_rate", 0));
             t.put("txpkt_rate", row.optDouble("txpkt_rate", 0));
+            t.put("stats", trafficStats(row));
             return t;
         }
         if ("wifi".equals(kind)) {
@@ -410,10 +449,15 @@ public class Monitor {
             double share = device.optDouble("txrate", 0) / totalRate;
             JSONObject t = new JSONObject();
             t.put("shared", true);
+            t.put("exact", false);
+            t.put("scope", "shared_radio");
             t.put("iface", radio);
             t.put("label", row.optString("label"));
             t.put("rxpkt_rate", row.optDouble("rxpkt_rate", 0));
             t.put("txpkt_rate", row.optDouble("txpkt_rate", 0));
+            t.put("stats", trafficStats(row));
+            t.put("radio_clients", peers == null ? 0 : peers.size());
+            t.put("radio_total_txrate", round2(totalRate));
             t.put("estimate_share", round3(share));
             t.put("estimate_rxpkt_rate", round2(row.optDouble("rxpkt_rate", 0) * share));
             t.put("estimate_txpkt_rate", round2(row.optDouble("txpkt_rate", 0) * share));

@@ -14,6 +14,13 @@ IFACE_LABELS = {
     "nas0_1": "TR-069 (оператор)",
 }
 
+# Счётчики, которые роутер отдаёт по интерфейсу. Для проводного устройства
+# интерфейс обычно отдельный LAN-порт; для Wi-Fi он общий для всех клиентов радио.
+IFACE_STAT_KEYS = (
+    "rxpkt", "txpkt", "rxerr", "rxdrop", "txerr", "txdrop",
+    "rxpkt_rate", "txpkt_rate", "reset",
+)
+
 
 def iface_label(name: str) -> str:
     if name in IFACE_LABELS:
@@ -80,7 +87,8 @@ class Collector:
 
         interfaces = self._rate_interfaces(data["interfaces"], now)
         pon = self._rate_pon(data.get("pon_stats") or {}, now)
-        devices = self._enrich_devices(data["devices"], interfaces, now)
+        devices = self._enrich_devices(data["devices"], interfaces, now,
+                                       data.get("arp") or [])
 
         with self.lock:
             self.state = {
@@ -159,10 +167,12 @@ class Collector:
         return rates
 
     def _enrich_devices(self, devices: list[dict], interfaces: list[dict],
-                        now: int) -> list[dict]:
+                        now: int, arp: list[dict] | None = None) -> list[dict]:
         notes = self.store.notes()
         states = self.store.device_states()
         by_iface = {row["iface"]: row for row in interfaces}
+        arp_by_mac = {str(row.get("mac", "")).lower(): row
+                      for row in (arp or []) if row.get("mac")}
         # клиенты на каждом радио — для оценки доли (радио-трафик общий)
         radio_clients: dict[str, list[dict]] = {"wlan0": [], "wlan1": []}
 
@@ -182,6 +192,8 @@ class Collector:
                 "online_secs": state.get("online_secs", 0) + max(
                     0, now - (state.get("last_seen") or now)),
                 "sessions": state.get("sessions", 1),
+                # Сколько раз устройство встречалось в опросах (сохранённый счётчик).
+                "seen_count": state.get("seen_count", 0),
                 "online": True,
             }
             traffic = None
@@ -191,10 +203,13 @@ class Collector:
                 if row:
                     traffic = {
                         "shared": False,
+                        "exact": True,
+                        "scope": "exact_port",
                         "iface": iface,
                         "label": row["label"],
                         "rxpkt_rate": row["rxpkt_rate"],
                         "txpkt_rate": row["txpkt_rate"],
+                        "stats": {key: row.get(key) for key in IFACE_STAT_KEYS},
                     }
             elif device["kind"] == "wifi":
                 row = by_iface.get(device.get("radio"))
@@ -204,10 +219,15 @@ class Collector:
                     share = (device.get("txrate") or 0) / total_rate
                     traffic = {
                         "shared": True,
+                        "exact": False,
+                        "scope": "shared_radio",
                         "iface": device["radio"],
                         "label": row["label"],
                         "rxpkt_rate": row["rxpkt_rate"],
                         "txpkt_rate": row["txpkt_rate"],
+                        "stats": {key: row.get(key) for key in IFACE_STAT_KEYS},
+                        "radio_clients": len(peers),
+                        "radio_total_txrate": round(total_rate, 2),
                         "estimate_share": round(share, 3),
                         "estimate_rxpkt_rate": round(row["rxpkt_rate"] * share, 2),
                         "estimate_txpkt_rate": round(row["txpkt_rate"] * share, 2),
@@ -218,6 +238,7 @@ class Collector:
                 "note_text": note.get("note", ""),
                 "has_note": bool(note.get("name") or note.get("note")),
                 "traffic": traffic,
+                "arp_match": arp_by_mac.get(str(device.get("mac", "")).lower()),
                 **alive,
             })
 
@@ -245,10 +266,18 @@ class Collector:
                     "note_text": note.get("note", ""),
                     "has_note": bool(note.get("name") or note.get("note")),
                     "traffic": None,
+                    "arp_match": arp_by_mac.get(mac),
+                    "raw": {
+                        "name": state.get("last_name") or "",
+                        "mac": mac,
+                        "ip": state.get("last_ip") or "",
+                        "connection": state.get("last_conn") or "",
+                    },
                     "first_seen": state.get("first_seen"),
                     "last_seen": last_seen,
                     "online_secs": state.get("online_secs", 0),
                     "sessions": state.get("sessions", 0),
+                    "seen_count": state.get("seen_count", 0),
                     "online": False,
                 })
         return result

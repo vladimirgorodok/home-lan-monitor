@@ -437,4 +437,7 @@ def _normalize_client(client: dict) -> dict:
         "work_time": client.get("work_time"),
         "expired_time": client.get("expired_time"),
         "type_client": client.get("type_client", ""),
+        # Все поля, которые прислал роутер, сохраняем без потерь: прошивка
+        # может отдавать дополнительные данные, не используемые в основной таблице.
+        "raw": dict(client),
     }

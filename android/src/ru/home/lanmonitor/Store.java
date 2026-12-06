@@ -205,11 +205,17 @@ public class Store extends SQLiteOpenHelper {
     }
 
     public synchronized JSONArray events(int limit) throws JSONException {
+        return events(limit, null);
+    }
+
+    public synchronized JSONArray events(int limit, String mac) throws JSONException {
         JSONArray out = new JSONArray();
         int n = Math.max(1, Math.min(limit, 5000));
+        String where = (mac == null || mac.isEmpty()) ? "" : "WHERE lower(mac)=lower(?) ";
+        String[] args = (mac == null || mac.isEmpty()) ? null : new String[]{mac};
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id, ts, kind, mac, label, message FROM events ORDER BY ts DESC LIMIT " + n,
-                null)) {
+                "SELECT id, ts, kind, mac, label, message FROM events " + where + "ORDER BY ts DESC LIMIT " + n,
+                args)) {
             while (c.moveToNext()) {
                 JSONObject e = new JSONObject();
                 e.put("id", c.getLong(0));

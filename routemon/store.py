@@ -189,11 +189,16 @@ class Store:
             )
             self._conn.commit()
 
-    def events(self, limit: int = 100) -> list[dict]:
+    def events(self, limit: int = 100, mac: str | None = None) -> list[dict]:
+        query = "SELECT * FROM events"
+        params: list = []
+        if mac:
+            query += " WHERE lower(mac) = ?"
+            params.append(mac.lower())
+        query += " ORDER BY ts DESC LIMIT ?"
+        params.append(limit)
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM events ORDER BY ts DESC LIMIT ?", (limit,)
-            ).fetchall()
+            rows = self._conn.execute(query, params).fetchall()
         return [dict(r) for r in rows]
 
     # -------------------------------------------------------------- history

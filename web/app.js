@@ -18,6 +18,8 @@ const state = {
   timer: null,
   historyTimer: null,
   currentNote: null,
+  currentDevice: null,
+  deviceEvents: [],
   connected: false,
 };
 
@@ -155,6 +157,7 @@ function renderAll() {
   renderPon();
   renderWifi();
   renderEvents();
+  if (state.currentDevice) renderCurrentDevice();
   $("#verText").textContent = "v" + APP_VERSION;
 }
 
@@ -331,7 +334,10 @@ function renderDevices() {
       <td class="num">${signalBars(d.signal) || '<span class="muted">—</span>'}</td>
       <td class="num">${trafficCell(d)}</td>
       <td class="num">${d.online ? esc(fmtDur(d.online_secs)) : esc(fmtRel(d.last_seen))}</td>
-      <td class="col-actions"><button class="icon-btn" data-note="${esc(d.mac)}" title="Заметка">✎</button></td>
+      <td class="col-actions">
+        <button class="icon-btn" data-detail="${esc(d.mac)}" title="Подробная статистика">ⓘ</button>
+        <button class="icon-btn" data-note="${esc(d.mac)}" title="Заметка">✎</button>
+      </td>
     </tr>`;
   }).join("");
 }
@@ -521,6 +527,173 @@ function drawChart() {
 }
 
 /* --------------------------------------------------------------------- модалки */
+function fmtValue(v) {
+  if (v == null || v === "") return "—";
+  if (typeof v === "boolean") return v ? "да" : "нет";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+function renderKvSection(title, rows, note) {
+  const body = rows.map(([k, v]) => kvRow(k, fmtValue(v))).join("");
+  return `<section class="device-section">
+      <h4>${esc(title)}</h4>
+      <div class="kv">${body || '<div class="muted">нет данных</div>'}</div>
+      ${note ? `<p class="muted device-note">${esc(note)}</p>` : ""}
+    </section>`;
+}
+
+function deviceEventsHtml(events) {
+  if (!events.length) return `<div class="empty muted">Событий по устройству пока нет</div>`;
+  return `<div class="events device-events">${events.slice(0, 100).map((e) => `
+      <div class="event ${esc(e.kind)}">
+        <span class="et">${fmtDate(e.ts)}</span>
+        <span class="eb">${e.kind === "online" ? "＋" : "－"}</span>
+        <span>${esc(e.message || e.kind || "")} <span class="muted">${esc(e.label || e.mac || "")}</span></span>
+      </div>`).join("")}</div>`;
+}
+
+function renderDeviceDetail(d, events) {
+  const t = d.traffic || null;
+  const s = (t && t.stats) || {};
+  const raw = d.raw || {};
+  const vendorName = vendor(d.mac);
+  const display = d.note_name || d.name || "Без имени";
+  const estimateShare = t && t.estimate_share != null ? `${(t.estimate_share * 100).toFixed(1)}%` : null;
+  const dl = t ? (t.shared ? t.estimate_rxpkt_rate : t.rxpkt_rate) : null;
+  const ul = t ? (t.shared ? t.estimate_txpkt_rate : t.txpkt_rate) : null;
+
+  const overview = renderKvSection("Сводка", [
+    ["Статус", d.online ? "онлайн" : "оффлайн"],
+    ["Имя устройства", display],
+    ["Имя от роутера", d.name],
+    ["Своё имя", d.note_name],
+    ["Заметка", d.note_text],
+    ["MAC", d.mac],
+    ["IP-адрес", d.ip],
+    ["Производитель (OUI)", vendorName],
+    ["Тип клиента", d.type_client],
+    ["Подключение", d.connection],
+    ["Вид подключения", d.kind],
+    ["Порт / радио", d.numport != null ? d.numport : d.radio],
+    ["Радио", d.radio],
+    ["Скорость линка", d.txrate != null ? `${d.txrate} Мбит/с` : null],
+    ["Сигнал", d.signal != null ? `${d.signal}%` : null],
+    ["Время в сети (роутер)", d.work_time],
+    ["Срок/истечение (роутер)", d.expired_time],
+    ["ARP-запись", d.arp_match ? `${d.arp_match.ip || ""} ${d.arp_match.mac || ""}`.trim() : null],
+  ]);
+
+  const activity = renderKvSection("Статистика активности", [
+    ["Первое появление", d.first_seen ? fmtDate(d.first_seen) : null],
+    ["Последняя активность", d.last_seen ? `${fmtDate(d.last_seen)} (${fmtRel(d.last_seen)})` : null],
+    ["Накоплено времени онлайн", fmtDur(d.online_secs || 0)],
+    ["Сессий подключения", d.sessions],
+    ["Раз встречалось в опросах", d.seen_count],
+    ["Событий по устройству", events.length],
+    ["Последнее имя", raw.name || d.name],
+    ["Последний IP", raw.ip || d.ip],
+    ["Последнее подключение", raw.connection || d.connection],
+  ]);
+
+  const traffic = `<section class="device-section">
+      <h4>Трафик устройства сейчас</h4>
+      <div class="traffic-detail">
+        <div><span class="muted">↓ приём</span><b>${esc(t ? (t.shared ? "≈" : "") + fmtRate(dl) : "—")}</b></div>
+        <div><span class="muted">↑ передача</span><b>${esc(t ? (t.shared ? "≈" : "") + fmtRate(ul) : "—")}</b></div>
+        <div><span class="muted">интерфейс</span><b>${esc(t ? t.iface || "—" : "—")}</b></div>
+      </div>
+      <p class="muted device-note">${esc(!t
+        ? "Нет данных о трафике: устройство оффлайн или нет счётчиков для этого подключения."
+        : t.shared
+          ? "Оценка: трафик радио общий для Wi-Fi-клиентов, делится пропорционально скорости линка. Точных счётчиков байтов по отдельному Wi-Fi-клиенту роутер не отдаёт."
+          : "Точно для проводного подключения: счётчики отдельного LAN-порта устройства.")}</p>
+    </section>`;
+
+  const ifaceStats = renderKvSection("Счётчики интерфейса", [
+    ["Источник", t ? t.label || t.iface : null],
+    ["Область", t ? t.scope || (t.shared ? "shared_radio" : "exact_port") : null],
+    ["Точность", t ? (t.exact === false || t.shared ? "оценка" : "точно") : null],
+    ["Принято пакетов", s.rxpkt],
+    ["Передано пакетов", s.txpkt],
+    ["Скорость приёма", s.rxpkt_rate != null ? `${s.rxpkt_rate} п/с` : null],
+    ["Скорость передачи", s.txpkt_rate != null ? `${s.txpkt_rate} п/с` : null],
+    ["Ошибки приёма", s.rxerr],
+    ["Ошибки передачи", s.txerr],
+    ["Отброшено приёма", s.rxdrop],
+    ["Отброшено передачи", s.txdrop],
+    ["Счётчики сброшены", s.reset],
+    ["Клиентов на радио", t && t.radio_clients],
+    ["Общая скорость радио", t && t.radio_total_txrate != null ? `${t.radio_total_txrate} Мбит/с` : null],
+    ["Доля радио", estimateShare],
+  ], "Счётчики пакетов накопленные с момента старта роутера; у Wi-Fi они общие для радио, не персональные.");
+
+  const rawRows = Object.keys(raw).sort((a, b) => a.localeCompare(b, "ru")).map((k) => [k, raw[k]]);
+  const rawSection = renderKvSection("Все поля, полученные от роутера", rawRows,
+    "Сырые данные страниц /wired-clients.asp и /wlan-clients.asp; поля зависят от прошивки TS-4022.");
+
+  return `${overview}${activity}${traffic}${ifaceStats}
+    <section class="device-section"><h4>События устройства</h4>${deviceEventsHtml(events)}</section>
+    ${rawSection}`;
+}
+
+function currentDevice() {
+  const mac = state.currentDevice;
+  return ((state.snap && state.snap.devices) || []).find((x) => x.mac === mac) || null;
+}
+
+function renderCurrentDevice() {
+  const d = currentDevice();
+  if (!d) return;
+  const display = d.note_name || d.name || "Без имени";
+  const vendorName = vendor(d.mac);
+  $("#deviceTitle").textContent = display;
+  $("#deviceMeta").textContent = [d.connection, d.ip || "нет IP", d.mac, vendorName].filter(Boolean).join(" · ");
+  $("#deviceBody").innerHTML = renderDeviceDetail(d, state.deviceEvents || []);
+}
+
+async function openDevice(mac) {
+  state.currentDevice = mac;
+  state.deviceEvents = [];
+  renderCurrentDevice();
+  $("#deviceModal").classList.remove("hidden");
+  const local = ((state.events || []).filter((e) => (e.mac || "").toLowerCase() === mac.toLowerCase()));
+  try {
+    const data = await api(`/api/events?limit=200&mac=${encodeURIComponent(mac)}`);
+    state.deviceEvents = (data.items || local).filter((e) => (e.mac || mac).toLowerCase() === mac.toLowerCase());
+  } catch (err) {
+    state.deviceEvents = local;
+  }
+  if (state.currentDevice === mac) renderCurrentDevice();
+}
+
+function closeDevice() {
+  state.currentDevice = null;
+  state.deviceEvents = [];
+  $("#deviceModal").classList.add("hidden");
+}
+
+async function copyDeviceJson() {
+  const d = currentDevice();
+  if (!d) return;
+  const text = JSON.stringify({ device: d, events: state.deviceEvents || [] }, null, 2);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    toast("JSON устройства скопирован");
+  } catch (err) {
+    toast("Не удалось скопировать");
+  }
+}
+
 function openNote(mac) {
   const d = (state.snap.devices || []).find((x) => x.mac === mac);
   if (!d) return;
@@ -529,6 +702,7 @@ function openNote(mac) {
   $("#noteMeta").textContent = `${d.mac} · ${d.ip || "нет IP"} · ${d.connection}${vendor(d.mac) ? " · " + vendor(d.mac) : ""}`;
   $("#noteName").value = d.note_name || "";
   $("#noteText").value = d.note_text || "";
+  $("#deviceModal").classList.add("hidden");
   $("#noteModal").classList.remove("hidden");
   $("#noteName").focus();
 }
@@ -606,6 +780,8 @@ function bind() {
     renderDevices();
   });
   $("#devBody").addEventListener("click", (e) => {
+    const detail = e.target.closest("[data-detail]");
+    if (detail) { openDevice(detail.dataset.detail); return; }
     const btn = e.target.closest("[data-note]");
     if (btn) openNote(btn.dataset.note);
   });
@@ -633,6 +809,15 @@ function bind() {
   });
   $("#btnTheme").addEventListener("click", toggleTheme);
   $("#btnSettings").addEventListener("click", openSettings);
+
+  $("#deviceClose").addEventListener("click", closeDevice);
+  $("#deviceCloseBottom").addEventListener("click", closeDevice);
+  $("#deviceEditNote").addEventListener("click", () => {
+    const mac = state.currentDevice;
+    closeDevice();
+    if (mac) openNote(mac);
+  });
+  $("#deviceCopyJson").addEventListener("click", copyDeviceJson);
 
   $("#noteCancel").addEventListener("click", () => $("#noteModal").classList.add("hidden"));
   $("#noteSave").addEventListener("click", () => saveNote(false));
@@ -667,7 +852,7 @@ function bind() {
     if (e.target === m) m.classList.add("hidden");
   }));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") $$(".modal").forEach((m) => m.classList.add("hidden"));
+    if (e.key === "Escape") { $$(".modal").forEach((m) => m.classList.add("hidden")); state.currentDevice = null; }
     if (e.key === "Enter" && !$("#noteModal").classList.contains("hidden") && e.target.id === "noteName") saveNote(false);
   });
   window.addEventListener("resize", drawChart);

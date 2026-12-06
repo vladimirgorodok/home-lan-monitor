@@ -612,6 +612,14 @@ public class RouterClient {
         out.put("work_time", client.opt("work_time"));
         out.put("expired_time", client.opt("expired_time"));
         out.put("type_client", client.optString("type_client", ""));
+        // Сохраняем все поля прошивки без потерь для подробного экрана устройства.
+        JSONObject raw = new JSONObject();
+        for (Iterator<String> it = client.keys(); it.hasNext(); ) {
+            String k = it.next();
+            Object v = client.opt(k);
+            raw.put(k, v == null ? JSONObject.NULL : v);
+        }
+        out.put("raw", raw);
         return out;
     }
 

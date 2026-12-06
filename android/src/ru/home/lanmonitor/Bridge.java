@@ -73,7 +73,7 @@ public class Bridge {
                 }
                 case "/api/events": {
                     int limit = intParam(params, "limit", 100);
-                    return new JSONObject().put("items", store.events(limit));
+                    return new JSONObject().put("items", store.events(limit, params.get("mac")));
                 }
                 case "/api/history": {
                     String iface = params.get("iface");

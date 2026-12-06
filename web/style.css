@@ -220,6 +220,32 @@ table.devices tbody tr.offline { opacity: .55; }
   display: flex; flex-direction: column; gap: 12px;
 }
 .modal-card.wide { max-width: 560px; }
+.modal-card.device-card { max-width: 920px; max-height: calc(100vh - 36px); }
+.device-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.device-modal-head h3 { overflow-wrap: anywhere; }
+.device-modal-head p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.device-body {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px; overflow-y: auto; padding-right: 2px; min-height: 0;
+}
+.device-section {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; min-width: 0;
+}
+.device-section h4 { margin: 0 0 8px; font-size: 13px; color: var(--accent-2); text-transform: uppercase; letter-spacing: .4px; }
+.device-section .kv .row { padding: 5px 0; gap: 10px; }
+.device-section .kv .k { flex: 0 0 auto; max-width: 45%; }
+.device-section .kv .v { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+.device-section .events { max-height: 300px; }
+.device-note { margin: 8px 0 0; line-height: 1.4; }
+.traffic-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.traffic-detail > div {
+  display: flex; flex-direction: column; gap: 3px; padding: 9px 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-detail b { font-size: 16px; }
+.col-actions { white-space: nowrap; }
 .modal-card label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .modal-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .spacer { flex: 1; }

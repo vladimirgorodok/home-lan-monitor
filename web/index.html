@@ -170,6 +170,26 @@
   </div>
 </div>
 
+<!-- Модальное окно подробной статистики устройства -->
+<div class="modal hidden" id="deviceModal">
+  <div class="modal-card wide device-card">
+    <div class="device-modal-head">
+      <div>
+        <h3 id="deviceTitle">Устройство</h3>
+        <p class="muted" id="deviceMeta"></p>
+      </div>
+      <button class="icon-btn" id="deviceClose" title="Закрыть">✕</button>
+    </div>
+    <div id="deviceBody" class="device-body"></div>
+    <div class="modal-actions">
+      <button class="btn" id="deviceEditNote">Изменить заметку</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="deviceCopyJson">Копировать JSON</button>
+      <button class="btn primary" id="deviceCloseBottom">Закрыть</button>
+    </div>
+  </div>
+</div>
+
 <!-- Модальное окно настроек -->
 <div class="modal hidden" id="settingsModal">
   <div class="modal-card wide">

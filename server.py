@@ -161,7 +161,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/events":
             limit = int(query.get("limit", ["100"])[0])
-            return self._json({"items": store.events(limit)})
+            mac = query.get("mac", [None])[0]
+            return self._json({"items": store.events(limit, mac)})
 
         if path == "/api/notes":
             return self._json({"items": list(store.notes().values())})
